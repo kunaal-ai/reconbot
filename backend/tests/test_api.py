@@ -1,0 +1,123 @@
+"""Milestone 6: FastAPI routes."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+from fastapi.testclient import TestClient
+
+from reconbot.config import Settings
+from reconbot.datagen import generate_trade_files
+from reconbot.main import create_app
+
+
+def _app_with_data(tmp_path: Path):
+    internal = tmp_path / "internal_trades.csv"
+    external = tmp_path / "external_trades.csv"
+    generate_trade_files(
+        80,
+        error_rate=0.03,
+        seed=11,
+        as_of=pd.Timestamp("2025-03-01"),
+        internal_path=internal,
+        external_path=external,
+    )
+    db = tmp_path / "hist.db"
+    qdir = tmp_path / "quarantine"
+    settings = Settings(
+        database_path=db,
+        internal_trades_path=internal,
+        external_trades_path=external,
+        quarantine_dir=qdir,
+    )
+    return create_app(settings), settings
+
+
+def test_health_includes_db_ping(tmp_path: Path) -> None:
+    settings = Settings(
+        database_path=tmp_path / "db.sqlite",
+        internal_trades_path=tmp_path / "i.csv",
+        external_trades_path=tmp_path / "e.csv",
+        quarantine_dir=tmp_path / "q",
+    )
+    app = create_app(settings)
+    client = TestClient(app)
+    r = client.get("/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["database_ok"] is True
+    assert body["status"] == "ok"
+
+
+def test_post_get_runs_and_breaks(tmp_path: Path) -> None:
+    app, settings = _app_with_data(tmp_path)
+    client = TestClient(app)
+
+    pr = client.post("/runs/", json={})
+    assert pr.status_code == 201
+    data = pr.json()
+    assert data["run_id"] == 1
+    assert data["status"] == "completed"
+    assert "summary" in data
+
+    lr = client.get("/runs/")
+    assert lr.status_code == 200
+    items = lr.json()["items"]
+    assert len(items) == 1
+    assert items[0]["id"] == 1
+
+    gr = client.get("/runs/1")
+    assert gr.status_code == 200
+    assert gr.json()["matched"] == data["summary"]["matched"]
+
+    br = client.get("/runs/1/breaks", params={"limit": 10})
+    assert br.status_code == 200
+    bjot = br.json()
+    assert bjot["total"] >= 0
+    assert "items" in bjot
+
+
+def test_metrics_trend_and_counterparties(tmp_path: Path) -> None:
+    app, _ = _app_with_data(tmp_path)
+    client = TestClient(app)
+    client.post("/runs/", json={"as_of": str(date.today())})
+
+    tr = client.get("/metrics/trend", params={"days": 30})
+    assert tr.status_code == 200
+    pts = tr.json()
+    assert len(pts) >= 1
+
+    cp = client.get("/metrics/counterparties", params={"run_id": 1})
+    assert cp.status_code == 200
+    assert isinstance(cp.json(), list)
+
+
+def test_post_run_missing_csv_400(tmp_path: Path) -> None:
+    settings = Settings(
+        database_path=tmp_path / "db.sqlite",
+        internal_trades_path=tmp_path / "missing_i.csv",
+        external_trades_path=tmp_path / "missing_e.csv",
+        quarantine_dir=tmp_path / "q",
+    )
+    app = create_app(settings)
+    client = TestClient(app)
+    r = client.post("/runs/", json={})
+    assert r.status_code == 400
+
+
+def test_get_run_404(tmp_path: Path) -> None:
+    app, _ = _app_with_data(tmp_path)
+    client = TestClient(app)
+    assert client.get("/runs/999").status_code == 404
+
+
+def test_list_runs_pagination(tmp_path: Path) -> None:
+    app, _ = _app_with_data(tmp_path)
+    client = TestClient(app)
+    for _ in range(3):
+        client.post("/runs/", json={})
+    r = client.get("/runs/", params={"limit": 2, "offset": 0})
+    assert r.status_code == 200
+    assert len(r.json()["items"]) == 2
