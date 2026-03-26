@@ -29,6 +29,10 @@ data/*.db
 !data/.gitkeep
 !data/quarantine/.gitkeep
 
+# Tableau / BI handoff CSVs (Milestone 9)
+exports/*.csv
+!exports/.gitkeep
+
 # Env
 .env
 

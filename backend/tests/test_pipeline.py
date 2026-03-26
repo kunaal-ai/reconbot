@@ -56,3 +56,28 @@ def test_pipeline_missing_csv_raises(tmp_path: Path) -> None:
             quarantine_dir=tmp_path / "q",
             database_path=tmp_path / "db.sqlite",
         )
+
+
+def test_pipeline_writes_handoff_when_exports_dir_set(tmp_path: Path) -> None:
+    internal = tmp_path / "internal_trades.csv"
+    external = tmp_path / "external_trades.csv"
+    generate_trade_files(
+        40,
+        error_rate=0.0,
+        seed=7,
+        as_of=pd.Timestamp("2025-03-01"),
+        internal_path=internal,
+        external_path=external,
+    )
+    exp = tmp_path / "exp"
+    result = run_pipeline(
+        internal_path=internal,
+        external_path=external,
+        quarantine_dir=tmp_path / "q",
+        database_path=tmp_path / "db.sqlite",
+        exports_dir=exp,
+    )
+    assert result.handoff_summary_csv is not None
+    assert result.handoff_breaks_csv is not None
+    assert result.handoff_summary_csv.is_file()
+    assert result.handoff_breaks_csv.is_file()

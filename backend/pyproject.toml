@@ -18,6 +18,7 @@ dependencies = [
   "pandas>=2.2.0,<3",
   "numpy>=1.26.0,<3",
   "faker>=22.0.0,<36",
+  "apscheduler>=3.10.0,<4",
 ]
 
 [project.scripts]

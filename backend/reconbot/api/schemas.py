@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -38,6 +37,14 @@ class RunCreatedResponse(BaseModel):
     internal_rows_loaded: int
     external_rows_loaded: int
     summary: RunSummaryResponse
+    export_summary_csv: str | None = None
+    export_breaks_csv: str | None = None
+
+
+class ExportHandoffResponse(BaseModel):
+    run_id: int
+    summary_csv: str
+    breaks_csv: str
 
 
 class RunOut(BaseModel):

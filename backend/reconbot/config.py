@@ -36,6 +36,24 @@ class Settings(BaseSettings):
         default="http://127.0.0.1:5173,http://localhost:5173",
         description="Comma-separated allowed origins for CORS",
     )
+    schedule_enabled: bool = Field(
+        default=False,
+        description="When true, start APScheduler inside the API process (see also reconbot-run scheduler)",
+    )
+    schedule_timezone: str = Field(
+        default="UTC",
+        description="IANA timezone for the daily schedule (e.g. UTC, America/New_York)",
+    )
+    schedule_hour: int = Field(default=6, ge=0, le=23, description="Local hour for daily job")
+    schedule_minute: int = Field(default=0, ge=0, le=59, description="Local minute for daily job")
+    export_handoff_enabled: bool = Field(
+        default=True,
+        description="Write Tableau/BI CSV handoff after each pipeline run and via export endpoint",
+    )
+    exports_dir: Path = Field(
+        default_factory=lambda: _repo_root() / "exports",
+        description="Directory for run_*_summary.csv and run_*_breaks.csv",
+    )
 
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

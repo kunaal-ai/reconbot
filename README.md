@@ -4,7 +4,7 @@ Trade reconciliation backend (FastAPI) and dashboard frontend (React). See **PRO
 
 ## Repo layout
 
-- `backend/` — Python package `reconbot`, API and (later) pipeline
+- `backend/` — Python package `reconbot`, API and reconciliation pipeline
 - `frontend/` — Vite + React + TypeScript
 - `data/` — local CSVs and SQLite (gitignored when generated)
 - `PROJECT_DETAILS.md` — what’s built and what’s done so far
@@ -39,6 +39,8 @@ uvicorn reconbot.main:create_app --factory --reload --host 127.0.0.1 --port 8000
 
 Copy `.env.example` from the repo root to `.env` (root or `backend/`). Paths default to `data/` under the repo root.
 
+**Tableau / BI handoff:** with **`EXPORT_HANDOFF_ENABLED=true`** (default), each reconciliation run writes **`exports/run_<id>_summary.csv`** and **`exports/run_<id>_breaks.csv`**. Disable with **`EXPORT_HANDOFF_ENABLED=false`** if you do not want CSV output. Re-export a run: **`POST /runs/{id}/export`** (see OpenAPI docs).
+
 ## Frontend setup
 
 ```bash
@@ -47,7 +49,9 @@ npm install
 npm run dev
 ```
 
-Dev server defaults to [http://127.0.0.1:5173](http://127.0.0.1:5173).
+Dev server defaults to [http://127.0.0.1:5173](http://127.0.0.1:5173). With **`npm run dev`**, API calls use **`/api/...`**, which Vite **proxies** to `http://127.0.0.1:8000` — start the backend on port 8000 first. For a static build served without that proxy, set **`VITE_API_BASE_URL`** (see `frontend/.env.example`).
+
+The dashboard loads runs, metrics, and breaks; use **Run reconciliation now** to call `POST /runs/`.
 
 ## Tests
 
@@ -119,3 +123,12 @@ reconbot-run run-once --as-of 2025-06-15
 ```
 
 Writes/updates `data/recon_history.db` (or `DATABASE_PATH` from `.env`).
+
+**Daily scheduler** (APScheduler): same clock as `SCHEDULE_*` in `.env`.
+
+```bash
+# Dedicated process (blocking until Ctrl+C)
+reconbot-run scheduler
+```
+
+Or set **`SCHEDULE_ENABLED=true`** so uvicorn starts a background scheduler alongside the API. Missing input CSVs only log a warning for that tick.

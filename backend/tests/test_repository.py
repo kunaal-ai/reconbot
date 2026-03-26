@@ -125,6 +125,42 @@ def test_top_counterparties(tmp_path) -> None:
     assert top[0]["break_count"] == 2
 
 
+def test_fetch_breaks_all_matches_saved(tmp_path) -> None:
+    db = tmp_path / "r.db"
+    repo = ReconRepository(db)
+    i = pd.DataFrame(
+        [
+            {
+                "trade_id": "TRD-1",
+                "isin": "US0378331005",
+                "asset_class": "EQUITY",
+                "quantity": 100,
+                "price": 10.0,
+                "currency": "USD",
+                "counterparty": "JP_MORGAN",
+                "trade_date": "2025-01-02",
+                "settlement_date": "2025-01-06",
+                "status": "PENDING",
+            }
+        ]
+    )
+    e = i.copy()
+    e.loc[0, "price"] = 10.5
+    res, summary = reconcile(i, e, as_of=date(2025, 6, 1))
+    rid = repo.insert_run(summary=summary, duration_seconds=0.1)
+    repo.save_breaks(rid, res)
+    all_rows = repo.fetch_breaks_all(rid)
+    assert len(all_rows) == 1
+    assert all_rows[0]["trade_id"] == "TRD-1"
+
+
+def test_fetch_breaks_all_empty_run(tmp_path) -> None:
+    db = tmp_path / "r.db"
+    repo = ReconRepository(db)
+    rid = repo.insert_run(summary=_tiny_summary(total_breaks=0), duration_seconds=0.1)
+    assert repo.fetch_breaks_all(rid) == []
+
+
 def test_break_trend_filters_by_run_date(tmp_path) -> None:
     db = tmp_path / "r.db"
     repo = ReconRepository(db)

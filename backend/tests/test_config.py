@@ -13,6 +13,12 @@ def test_defaults_use_repo_data_paths(monkeypatch: object) -> None:
     monkeypatch.delenv("MATCH_RATE_SLA", raising=False)
     monkeypatch.delenv("RUN_ON_START", raising=False)
     monkeypatch.delenv("CORS_ORIGINS", raising=False)
+    monkeypatch.delenv("SCHEDULE_ENABLED", raising=False)
+    monkeypatch.delenv("SCHEDULE_TIMEZONE", raising=False)
+    monkeypatch.delenv("SCHEDULE_HOUR", raising=False)
+    monkeypatch.delenv("SCHEDULE_MINUTE", raising=False)
+    monkeypatch.delenv("EXPORT_HANDOFF_ENABLED", raising=False)
+    monkeypatch.delenv("EXPORTS_DIR", raising=False)
     s = Settings()
     assert s.database_path.name == "recon_history.db"
     assert s.internal_trades_path.name == "internal_trades.csv"
@@ -22,6 +28,12 @@ def test_defaults_use_repo_data_paths(monkeypatch: object) -> None:
     assert s.match_rate_sla == 98.0
     assert s.run_on_start is False
     assert "5173" in s.cors_origins
+    assert s.schedule_enabled is False
+    assert s.schedule_timezone == "UTC"
+    assert s.schedule_hour == 6
+    assert s.schedule_minute == 0
+    assert s.export_handoff_enabled is True
+    assert s.exports_dir.name == "exports"
 
 
 def test_env_overrides(monkeypatch: object) -> None:

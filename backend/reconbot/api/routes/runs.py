@@ -8,6 +8,7 @@ from reconbot.api.deps import inject_repository, inject_settings
 from reconbot.api.schemas import (
     BreakRowOut,
     BreaksPageResponse,
+    ExportHandoffResponse,
     RunCreateRequest,
     RunCreatedResponse,
     RunOut,
@@ -16,6 +17,7 @@ from reconbot.api.schemas import (
 )
 from reconbot.config import Settings
 from reconbot.db.repository import ReconRepository, RunRow
+from reconbot.services.handoff import export_run_handoff
 from reconbot.services.pipeline import run_pipeline
 
 router = APIRouter(prefix="/runs", tags=["runs"])
@@ -51,6 +53,7 @@ def create_run(
     """Execute the full pipeline synchronously (suitable for dev-sized CSVs)."""
 
     as_of = body.as_of if body else None
+    exports_dir = settings.exports_dir if settings.export_handoff_enabled else None
     try:
         result = run_pipeline(
             internal_path=settings.internal_trades_path,
@@ -58,6 +61,7 @@ def create_run(
             quarantine_dir=settings.quarantine_dir,
             database_path=settings.database_path,
             as_of=as_of,
+            exports_dir=exports_dir,
         )
     except FileNotFoundError as exc:
         raise HTTPException(
@@ -86,6 +90,12 @@ def create_run(
         internal_rows_loaded=result.internal_rows_loaded,
         external_rows_loaded=result.external_rows_loaded,
         summary=summary,
+        export_summary_csv=str(result.handoff_summary_csv)
+        if result.handoff_summary_csv
+        else None,
+        export_breaks_csv=str(result.handoff_breaks_csv)
+        if result.handoff_breaks_csv
+        else None,
     )
 
 
@@ -136,3 +146,26 @@ def get_run_breaks(
     )
     items = [BreakRowOut.model_validate(r) for r in raw]
     return BreaksPageResponse(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.post("/{run_id}/export", response_model=ExportHandoffResponse)
+def export_run_csvs(
+    run_id: int,
+    settings: Settings = Depends(inject_settings),
+    repo: ReconRepository = Depends(inject_repository),
+) -> ExportHandoffResponse:
+    """Rewrite ``run_{id}_summary.csv`` and ``run_{id}_breaks.csv`` under ``exports_dir``."""
+
+    if not settings.export_handoff_enabled:
+        raise HTTPException(
+            status_code=400,
+            detail="Export handoff is disabled (EXPORT_HANDOFF_ENABLED=false).",
+        )
+    if repo.get_run(run_id) is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    summary_p, breaks_p = export_run_handoff(repo, run_id, settings.exports_dir)
+    return ExportHandoffResponse(
+        run_id=run_id,
+        summary_csv=str(summary_p),
+        breaks_csv=str(breaks_p),
+    )

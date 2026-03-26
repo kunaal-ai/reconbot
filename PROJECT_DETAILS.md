@@ -1,6 +1,6 @@
 # ReconBot — project details
 
-**Last updated:** after Milestone 6.
+**Last updated:** after Milestone 9.
 
 ---
 
@@ -8,7 +8,7 @@
 
 A small app that compares two trade files (yours vs counterparty), finds mismatches, saves results to a database, and shows health and history in a normal web UI. There’s also an API behind that UI.
 
-Later (last): optional PDF export. No email.
+Later (last): optional PDF export.
 
 ---
 
@@ -68,6 +68,30 @@ Ops teams often reconcile trades by hand in spreadsheets. This is a portfolio-st
 - Repository: `count_breaks`, `get_breaks_page` for API pagination.
 - Tests: `tests/test_api.py` (HTTP flows, 400/404), health + config updated for CORS/DB ping.
 
+**Milestone 7 — scheduler**
+
+- `reconbot.scheduler`: daily `CronTrigger` (local `SCHEDULE_HOUR` / `SCHEDULE_MINUTE` in `SCHEDULE_TIMEZONE`), job id `reconbot-pipeline-daily`, `max_instances=1`, `coalesce=True`, `misfire_grace_time=3600`.
+- `run_scheduled_pipeline(settings)` runs `run_pipeline` from settings paths; logs and returns on `FileNotFoundError` (missing CSVs), logs exceptions otherwise.
+- **`SCHEDULE_ENABLED=true`:** FastAPI lifespan starts a `BackgroundScheduler` (same cron) while uvicorn runs.
+- **CLI:** `reconbot-run scheduler` runs a **blocking** scheduler process (for cron-style deployments without embedding in the API).
+- Config: `schedule_enabled`, `schedule_timezone` (IANA), `schedule_hour`, `schedule_minute` — see `.env.example`.
+- Tests: `tests/test_scheduler.py`, config defaults updated.
+
+**Milestone 8 — React dashboard**
+
+- `frontend/src/api/types.ts` + `client.ts` — typed calls to `/health`, `/runs/`, `/metrics/trend`, `/metrics/counterparties`, `/runs/{id}/breaks`.
+- UI: health strip, “Run reconciliation” (`POST /runs/`), match-rate trend (days selector), run list with row selection, run summary, top counterparties, breaks table with **filters** (break type + severity) and **Prev/Next** pagination.
+- Vite dev **`/api` → `http://127.0.0.1:8000`** rewrite; production may set `VITE_API_BASE_URL` (see `frontend/.env.example`).
+
+**Milestone 9 — Tableau / BI handoff (CSV)**
+
+- Config: **`export_handoff_enabled`** (default true), **`exports_dir`** (default repo `exports/`). Env: `EXPORT_HANDOFF_ENABLED`, `EXPORTS_DIR`.
+- After each **`run_pipeline`** (API `POST /runs/`, CLI `run-once`, scheduled job when enabled), writes **`run_{id}_summary.csv`** (one row + `breaks_by_type_json`) and **`run_{id}_breaks.csv`** (all break rows for that run).
+- **`POST /runs/{id}/export`** rewrites those files for an existing run (404 if run missing; 400 if export disabled).
+- **`ReconRepository.fetch_breaks_all`**, **`reconbot.services.handoff.export_run_handoff`**.
+- **`RunCreatedResponse`** includes optional `export_summary_csv` / `export_breaks_csv` paths.
+- `.gitignore`: `exports/*.csv`; **`exports/.gitkeep`** keeps the folder in git.
+
 ---
 
 ## How to run it (dev)
@@ -88,11 +112,13 @@ Health check: `http://127.0.0.1:8000/health`. API docs: `http://127.0.0.1:8000/d
 
 **Trigger a run over HTTP:** `curl -X POST http://127.0.0.1:8000/runs/ -H 'Content-Type: application/json' -d '{}'` (CSV inputs must exist).
 
+**Tableau-ready CSVs:** default **`exports/run_<id>_summary.csv`** and **`exports/run_<id>_breaks.csv`** after each run. Re-export: `curl -X POST http://127.0.0.1:8000/runs/1/export`. Tableau can also connect directly to **`recon_history.db`** (see Milestone 10 workbook notes).
+
 ---
 
 ## Tests
 
-- Backend: `cd backend && pytest` (**40** tests after M6). Use the same venv as `pip install -e ".[dev]"`. If pip looked “stuck,” it was probably downloading pandas/numpy; skip `pip -q` if you want a progress log.
+- Backend: `cd backend && pytest` (**60** tests after M9). Use the same venv as `pip install -e ".[dev]"`. If pip looked “stuck,” it was probably downloading pandas/numpy; skip `pip -q` if you want a progress log.
 - Frontend: `cd frontend && npm run build` (typecheck + bundle sanity)
 
 `reconbot-run generate-data` uses that same backend install, not a separate tool.
@@ -101,6 +127,13 @@ Health check: `http://127.0.0.1:8000/health`. API docs: `http://127.0.0.1:8000/d
 
 ## Next up
 
-**Milestone 7:** scheduler (daily `run-once` or APScheduler process).
+**Milestone 10 — Tableau dashboard**  
+A Tableau workbook (Desktop or Public) for match rate, break counts/trends, and counterparties—same themes as the metrics API—in a leadership-friendly view, using **`exports/`** CSVs and/or **`recon_history.db`** as the data source.
 
-**Milestone 8:** wire React dashboard to these API endpoints.
+---
+
+### Simple flow (for demos)
+
+1. ReconBot compares the two files and saves history (M1–M7).  
+2. Results live in SQLite and **`exports/`** CSVs for reporting (M9).  
+3. **Tableau** shows the executive view (M10); **React dashboard** (M8) is for day-to-day operators.
