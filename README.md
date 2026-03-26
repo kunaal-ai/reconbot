@@ -1,20 +1,140 @@
 # ReconBot
 
-Trade reconciliation backend (FastAPI) and dashboard frontend (React). See **PROJECT_DETAILS.md** for a short human overview.
+Small project for **trade reconciliation**. You load two CSV files (internal book and external), the program matches trades and saves results. There is a **web UI** to see match rate, past runs, and **breaks** (things that did not match). I built it to practice full stack: Python backend + database + React front.
 
-## Repo layout
+---
 
-- `backend/` — Python package `reconbot`, API and reconciliation pipeline
-- `frontend/` — Vite + React + TypeScript
-- `data/` — local CSVs and SQLite (gitignored when generated)
-- `PROJECT_DETAILS.md` — what’s built and what’s done so far
+## Pictures (real app, not design mock)
 
-## Prerequisites
+Files are in **`docs/screenshots/`**. I use paths like `./docs/screenshots/...` so GitHub shows them OK.
+
+### Main screen
+
+Trend of match %, table of recent runs, button **Run reconciliation now**, small health for database.
+
+![screenshot](./docs/screenshots/dashboard-3.png)
+
+### Breaks
+
+Filter by type and severity, page through list. Columns: trade id, counterparty, notional. So you can look at problems without opening server logs.
+
+![screenshot](./docs/screenshots/dashboard-1.png)
+
+### Counterparties + summary
+
+Who has most breaks for the run you selected. Also small summary card: trades, matched, quarantine, critical/high.
+
+![screenshot](./docs/screenshots/dashboard-2.png)
+
+### Tableau
+
+If you want charts in Tableau: export CSV from CLI, connect in Desktop. I wrote short notes in **[docs/TABLEAU.md](docs/TABLEAU.md)**. Photo here is two CSV linked on run id.
+
+![screenshot](./docs/screenshots/tableau.png)
+
+For daily work the browser UI is enough. Tableau is optional.
+
+---
+
+## How to run (developers)
+
+Python backend + React frontend. Data folder is **`data/`** in repo root (CSV + SQLite). You can change paths with **`.env`** (copy from **`.env.example`**).
+
+### What happens inside (very short)
+
+Two CSV go in → read, check rows, bad rows go to quarantine files → reconcile → write **SQLite** (`recon_history.db`). API and React read from this DB. Tableau needs export if you use that; see doc above.
+
+```mermaid
+flowchart TB
+  subgraph inputs["CSV inputs"]
+    IC[internal_trades.csv]
+    EC[external_trades.csv]
+  end
+
+  subgraph datagen["Optional: synthetic CSVs"]
+    GD[reconbot-run generate-data]
+  end
+
+  subgraph trig["Start a run (same Python pipeline)"]
+    direction TB
+    T1[CLI no server: reconbot-run run-once]
+    subgraph httprun["HTTP (API must be up)"]
+      T2[POST /runs/]
+      T3[React button Run reconciliation now]
+    end
+  end
+
+  subgraph pipe["Pipeline stages"]
+    direction LR
+    P1[Read CSVs from disk] --> P2[Validate rows]
+    P2 --> P3[Write bad rows to quarantine CSVs]
+    P3 --> P4[Match trades and record breaks]
+  end
+
+  QU[(Quarantine CSVs in data/quarantine/)]
+  DB[(SQLite recon_history.db)]
+
+  subgraph read["After a run"]
+    direction TB
+    GET[FastAPI GET health runs metrics breaks]
+    UI[React dashboard proxy api to port 8000]
+    TB[Tableau or other BI optional direct DB]
+  end
+
+  GD --> IC
+  GD --> EC
+  IC --> P1
+  EC --> P1
+  T1 --> P1
+  T2 --> P1
+  T3 --> T2
+  P3 -.-> QU
+  P4 --> DB
+  DB --> GET
+  GET --> UI
+  DB --> TB
+
+  classDef muted fill:#f4f4f5,stroke:#71717a,color:#18181b
+  classDef accent fill:#eef2ff,stroke:#6366f1,color:#18181b
+  classDef data fill:#ecfeff,stroke:#0891b2,color:#18181b
+  class inputs,trig,httprun,datagen,read,GD muted
+  class pipe,T1,T2,T3 accent
+  class IC,EC,QU,DB,TB data
+```
+
+When UI calls **Run**, it is same as **POST /runs/**. CLI **`run-once`** does same pipeline without HTTP.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant R as React
+  participant A as FastAPI
+  participant P as Pipeline
+  participant S as SQLite
+
+  R->>A: POST /runs/ with optional JSON as_of
+  A->>P: run_pipeline using Settings paths
+  P->>S: store run summary and break rows
+  P-->>A: RunCreatedResponse
+  A-->>R: JSON with run_id and counts
+  Note over R,S: Browse with GET /runs and GET /runs/id/breaks
+```
+
+### Folder map
+
+- **`backend/`** — Python, FastAPI, pipeline code
+- **`frontend/`** — Vite + React; API helpers in **`src/api.ts`**
+- **`data/`** — CSV + sqlite (many files gitignored when generated)
+- **`PROJECT_DETAILS.md`** — more explanation / milestones
+- **`docs/TABLEAU.md`** — Tableau + **`export-tableau`**
+- **`docs/screenshots/`** — images for this readme
+
+### Need installed
 
 - Python **3.11+**
-- Node **20+** (or current LTS)
+- Node **20+**
 
-## Backend setup
+### Backend
 
 ```bash
 cd backend
@@ -23,25 +143,17 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
-The first install may take a minute while pandas/numpy download; avoid `pip install -q` if you want to see progress.
-
-Run API (from `backend/` with venv active):
+Start server (stay in **`backend/`**, venv on):
 
 ```bash
 uvicorn reconbot.main:create_app --factory --reload --host 127.0.0.1 --port 8000
 ```
 
-- [http://127.0.0.1:8000/health](http://127.0.0.1:8000/health) — liveness + `database_ok`
-- [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) — OpenAPI (`POST /runs/`, `GET /runs/`, metrics, …)
-- CORS allows Vite dev origins by default; override with `CORS_ORIGINS` in `.env`
+Links: [health](http://127.0.0.1:8000/health) · [OpenAPI docs](http://127.0.0.1:8000/docs)
 
-### Config
+If browser cannot call API, check **`CORS_ORIGINS`** in **`.env`**.
 
-Copy `.env.example` from the repo root to `.env` (root or `backend/`). Paths default to `data/` under the repo root.
-
-**Tableau / BI handoff:** with **`EXPORT_HANDOFF_ENABLED=true`** (default), each reconciliation run writes **`exports/run_<id>_summary.csv`** and **`exports/run_<id>_breaks.csv`**. Disable with **`EXPORT_HANDOFF_ENABLED=false`** if you do not want CSV output. Re-export a run: **`POST /runs/{id}/export`** (see OpenAPI docs).
-
-## Frontend setup
+### Frontend
 
 ```bash
 cd frontend
@@ -49,13 +161,26 @@ npm install
 npm run dev
 ```
 
-Dev server defaults to [http://127.0.0.1:5173](http://127.0.0.1:5173). With **`npm run dev`**, API calls use **`/api/...`**, which Vite **proxies** to `http://127.0.0.1:8000` — start the backend on port 8000 first. For a static build served without that proxy, set **`VITE_API_BASE_URL`** (see `frontend/.env.example`).
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). Dev mode proxies **`/api`** to port 8000. For production build without proxy, see **`frontend/.env.example`** (`VITE_API_BASE_URL`).
 
-The dashboard loads runs, metrics, and breaks; use **Run reconciliation now** to call `POST /runs/`.
+### CLI (from `backend/` with venv)
 
-## Tests
+```bash
+cd backend && source .venv/bin/activate
 
-Run these **after** `pip install -e ".[dev]"` in `backend/` (same venv as the CLI). The first pip run may sit quiet for a bit if you used `-q`; without `-q` you’ll see downloads.
+reconbot-run generate-data                    # fake data ~5k rows
+reconbot-run generate-data --seed 42
+# reconbot-run generate-data --rows 100000
+
+reconbot-run run-once                         # needs both CSV
+reconbot-run run-once --as-of 2025-06-15
+
+reconbot-run export-tableau                  # CSV for Tableau → data/tableau_export/
+```
+
+This writes / updates **`recon_history.db`** and quarantine under **`data/quarantine/`** (or what you set in **`.env`**).
+
+### Tests
 
 ```bash
 cd backend && source .venv/bin/activate
@@ -63,72 +188,7 @@ pytest
 cd ../frontend && npm run build
 ```
 
-## Loader (Milestone 2)
+### Read more
 
-From Python (after `pip install -e ".[dev]"`):
-
-```python
-from pathlib import Path
-from reconbot.config import get_settings
-from reconbot.engine.loader import load_trades_pair
-
-s = get_settings()
-r = load_trades_pair(s.internal_trades_path, s.external_trades_path, quarantine_dir=s.quarantine_dir)
-# r.internal, r.external — clean DataFrames; r.quarantine_path if any row failed
-```
-
-Invalid rows go to `data/quarantine/` (see `QUARANTINE_DIR` in `.env.example`).
-
-## Reconciliation (Milestone 3)
-
-After loading clean frames, run the engine (pure pandas — no DB):
-
-```python
-from datetime import date
-from reconbot.engine.reconciler import reconcile
-
-results, summary = reconcile(
-    loaded.internal,
-    loaded.external,
-    as_of=date.today(),
-    quarantine_count=loaded.quarantine_rows,
-)
-# summary["total_trades"] = distinct trade_id count (union of both books)
-# summary["match_rate_pct"] = matched rows / total_trades
-```
-
-Price tolerance defaults to **0.01**; pass `price_tolerance=` to override.
-
-## SQLite (Milestone 4)
-
-- Schema: `reconbot.db.schema` / `ReconRepository(path=settings.database_path)`.
-- After `reconcile`, call `repo.insert_run(summary=..., duration_seconds=...)`, then `repo.save_breaks(run_id, results_df)` — **matched** rows are not stored in `breaks` (keeps the table smaller).
-
-## CLI
-
-**Generate synthetic trades** (writes to `data/` by default; needs the backend venv / install above):
-
-```bash
-cd backend && source .venv/bin/activate
-reconbot-run generate-data              # default 5,000 rows — small and fast
-reconbot-run generate-data --seed 42    # reproducible
-# reconbot-run generate-data --rows 100000   # when you want a heavier file
-```
-
-**Run full pipeline** (needs `data/internal_trades.csv` + `data/external_trades.csv` — create with `generate-data` first):
-
-```bash
-reconbot-run run-once
-reconbot-run run-once --as-of 2025-06-15
-```
-
-Writes/updates `data/recon_history.db` (or `DATABASE_PATH` from `.env`).
-
-**Daily scheduler** (APScheduler): same clock as `SCHEDULE_*` in `.env`.
-
-```bash
-# Dedicated process (blocking until Ctrl+C)
-reconbot-run scheduler
-```
-
-Or set **`SCHEDULE_ENABLED=true`** so uvicorn starts a background scheduler alongside the API. Missing input CSVs only log a warning for that tick.
+- **PROJECT_DETAILS.md** — behavior detail; pytest files under **`backend/tests/`**
+- **docs/TABLEAU.md** — Tableau CSV export

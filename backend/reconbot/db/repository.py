@@ -309,23 +309,6 @@ class ReconRepository:
             cur = conn.execute(q, list_params)
             return [_break_row_to_dict(r) for r in cur.fetchall()]
 
-    def fetch_breaks_all(self, run_id: int) -> list[dict[str, Any]]:
-        """All break rows for ``run_id`` (for CSV / BI handoff)."""
-
-        q = """
-            SELECT id, run_id, trade_id, break_type, severity,
-                   internal_price, external_price, price_delta,
-                   internal_qty, external_qty, qty_delta,
-                   notional_usd, counterparty, settlement_date, resolved
-            FROM breaks
-            WHERE run_id = ?
-            ORDER BY id
-        """
-        with db_connection(self.db_path) as conn:
-            init_db(conn)
-            cur = conn.execute(q, (run_id,))
-            return [_break_row_to_dict(r) for r in cur.fetchall()]
-
 
 def _break_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
     return {

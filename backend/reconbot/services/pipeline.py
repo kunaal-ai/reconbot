@@ -14,7 +14,6 @@ import pandas as pd
 from reconbot.db.repository import ReconRepository
 from reconbot.engine.loader import load_trades_pair
 from reconbot.engine.reconciler import PRICE_TOLERANCE_DEFAULT, reconcile
-from reconbot.services.handoff import export_run_handoff
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +28,6 @@ class PipelineResult:
     internal_rows_loaded: int
     external_rows_loaded: int
     results: pd.DataFrame
-    handoff_summary_csv: Path | None = None
-    handoff_breaks_csv: Path | None = None
 
 
 def run_pipeline(
@@ -42,7 +39,6 @@ def run_pipeline(
     as_of: date | None = None,
     price_tolerance: float = PRICE_TOLERANCE_DEFAULT,
     quarantine_basename: str | None = None,
-    exports_dir: Path | None = None,
 ) -> PipelineResult:
     """Load both CSVs, reconcile clean rows, write ``run_log`` + ``breaks``.
 
@@ -101,11 +97,6 @@ def run_pipeline(
     duration = time.perf_counter() - t0
     repo.set_duration_seconds(run_id, duration)
 
-    handoff_summary: Path | None = None
-    handoff_breaks: Path | None = None
-    if exports_dir is not None:
-        handoff_summary, handoff_breaks = export_run_handoff(repo, run_id, exports_dir)
-
     logger.info("pipeline done run_id=%s duration_s=%.3f", run_id, duration)
 
     return PipelineResult(
@@ -117,6 +108,4 @@ def run_pipeline(
         internal_rows_loaded=len(loaded.internal),
         external_rows_loaded=len(loaded.external),
         results=results,
-        handoff_summary_csv=handoff_summary,
-        handoff_breaks_csv=handoff_breaks,
     )

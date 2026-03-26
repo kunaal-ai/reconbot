@@ -1,6 +1,3 @@
-# Local implementation spec (not tracked)
-ReconBot_SourceOfTruth.md
-
 # Python
 __pycache__/
 *.py[cod]
@@ -23,15 +20,14 @@ frontend/dist/
 *.local
 
 # Data & artifacts (generated)
+exports/
 data/*.csv
 data/quarantine/*.csv
+data/tableau_export/*.csv
+data/*.twb
 data/*.db
 !data/.gitkeep
 !data/quarantine/.gitkeep
-
-# Tableau / BI handoff CSVs (Milestone 9)
-exports/*.csv
-!exports/.gitkeep
 
 # Env
 .env

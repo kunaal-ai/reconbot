@@ -13,12 +13,7 @@ from reconbot.datagen import generate_trade_files
 from reconbot.main import create_app
 
 
-def _app_with_data(
-    tmp_path: Path,
-    *,
-    export_handoff_enabled: bool = True,
-    exports_dir: Path | None = None,
-):
+def _app_with_data(tmp_path: Path):
     internal = tmp_path / "internal_trades.csv"
     external = tmp_path / "external_trades.csv"
     generate_trade_files(
@@ -31,14 +26,11 @@ def _app_with_data(
     )
     db = tmp_path / "hist.db"
     qdir = tmp_path / "quarantine"
-    exdir = exports_dir if exports_dir is not None else tmp_path / "exports"
     settings = Settings(
         database_path=db,
         internal_trades_path=internal,
         external_trades_path=external,
         quarantine_dir=qdir,
-        exports_dir=exdir,
-        export_handoff_enabled=export_handoff_enabled,
     )
     return create_app(settings), settings
 
@@ -60,7 +52,7 @@ def test_health_includes_db_ping(tmp_path: Path) -> None:
 
 
 def test_post_get_runs_and_breaks(tmp_path: Path) -> None:
-    app, settings = _app_with_data(tmp_path)
+    app, _ = _app_with_data(tmp_path)
     client = TestClient(app)
 
     pr = client.post("/runs/", json={})
@@ -174,49 +166,3 @@ def test_post_run_invalid_as_of_422(tmp_path: Path) -> None:
     client = TestClient(app)
     r = client.post("/runs/", json={"as_of": "not-a-date"})
     assert r.status_code == 422
-
-
-def test_post_run_returns_export_paths(tmp_path: Path) -> None:
-    app, settings = _app_with_data(tmp_path)
-    client = TestClient(app)
-    pr = client.post("/runs/", json={})
-    assert pr.status_code == 201
-    body = pr.json()
-    assert body["export_summary_csv"] is not None
-    assert body["export_breaks_csv"] is not None
-    assert Path(body["export_summary_csv"]).is_file()
-    assert Path(body["export_breaks_csv"]).is_file()
-    assert str(settings.exports_dir) in body["export_summary_csv"]
-
-
-def test_post_run_export_disabled_null_paths(tmp_path: Path) -> None:
-    app, _ = _app_with_data(tmp_path, export_handoff_enabled=False)
-    client = TestClient(app)
-    pr = client.post("/runs/", json={})
-    assert pr.status_code == 201
-    assert pr.json()["export_summary_csv"] is None
-    assert pr.json()["export_breaks_csv"] is None
-
-
-def test_post_export_run(tmp_path: Path) -> None:
-    app, settings = _app_with_data(tmp_path)
-    client = TestClient(app)
-    client.post("/runs/", json={})
-    r = client.post("/runs/1/export")
-    assert r.status_code == 200
-    data = r.json()
-    assert data["run_id"] == 1
-    assert Path(data["summary_csv"]).name == "run_1_summary.csv"
-
-
-def test_post_export_run_not_found(tmp_path: Path) -> None:
-    app, _ = _app_with_data(tmp_path)
-    client = TestClient(app)
-    assert client.post("/runs/99/export").status_code == 404
-
-
-def test_post_export_disabled_400(tmp_path: Path) -> None:
-    app, _ = _app_with_data(tmp_path, export_handoff_enabled=False)
-    client = TestClient(app)
-    client.post("/runs/", json={})
-    assert client.post("/runs/1/export").status_code == 400

@@ -6,17 +6,56 @@ import {
   fetchHealth,
   fetchRuns,
   fetchTrend,
-} from './api/client'
-import type {
-  BreaksPageResponse,
-  CounterpartyBreak,
-  HealthResponse,
-  RunOut,
-  TrendPoint,
-} from './api/types'
+  type BreaksPageResponse,
+  type CounterpartyBreak,
+  type HealthResponse,
+  type RunOut,
+  type TrendPoint,
+} from './api'
 import './App.css'
 
 const BREAKS_PAGE = 50
+
+/** How long each step stays highlighted before the next (visual flow while waiting on the server). */
+const RUN_STEP_ADVANCE_MS = 2_000
+
+/** POST /runs/ pipeline order — matches backend. */
+const RECON_PIPELINE_STEPS: readonly { title: string; detail: string }[] = [
+  {
+    title: 'Load trade files',
+    detail:
+      'Read internal and external CSVs from the paths the API is configured to use.',
+  },
+  {
+    title: 'Validate and quarantine',
+    detail:
+      'Rows that fail checks are written to quarantine; clean rows move on.',
+  },
+  {
+    title: 'Reconcile',
+    detail:
+      'Match internal vs external trades and classify breaks (price, qty, missing side, etc.).',
+  },
+  {
+    title: 'Save results',
+    detail:
+      'Write this run’s summary and every break row to the reconciliation database.',
+  },
+]
+
+type RunPipelinePanel =
+  | { phase: 'idle' }
+  | { phase: 'running'; activeStep: number }
+  | {
+      phase: 'complete'
+      runId: number
+      durationSeconds: number
+      matched: number
+      totalTrades: number
+      matchRatePct: number
+      totalBreaks: number
+      quarantineRows: number
+    }
 
 function formatPct(n: number): string {
   return `${n.toFixed(2)}%`
@@ -43,8 +82,12 @@ export default function App() {
   const [draftSev, setDraftSev] = useState('')
   const [appliedType, setAppliedType] = useState<string | null>(null)
   const [appliedSev, setAppliedSev] = useState<number | null>(null)
-  const [runBusy, setRunBusy] = useState(false)
+  const [runPipelinePanel, setRunPipelinePanel] = useState<RunPipelinePanel>({
+    phase: 'idle',
+  })
   const [breaksBusy, setBreaksBusy] = useState(false)
+
+  const runBusy = runPipelinePanel.phase === 'running'
 
   const refreshCore = useCallback(async () => {
     setLoadErr(null)
@@ -67,6 +110,19 @@ export default function App() {
   useEffect(() => {
     void refreshCore()
   }, [refreshCore])
+
+  useEffect(() => {
+    if (runPipelinePanel.phase !== 'running') return
+    const id = window.setInterval(() => {
+      setRunPipelinePanel((p) => {
+        if (p.phase !== 'running') return p
+        const max = RECON_PIPELINE_STEPS.length - 1
+        if (p.activeStep >= max) return p
+        return { phase: 'running', activeStep: p.activeStep + 1 }
+      })
+    }, RUN_STEP_ADVANCE_MS)
+    return () => window.clearInterval(id)
+  }, [runPipelinePanel.phase])
 
   useEffect(() => {
     if (runs.length === 0) {
@@ -120,16 +176,26 @@ export default function App() {
   const selectedRun = runs.find((r) => r.id === selectedRunId) ?? null
 
   async function handleNewRun() {
-    setRunBusy(true)
     setLoadErr(null)
+    setRunPipelinePanel({ phase: 'running', activeStep: 0 })
     try {
       const created = await createRun(null)
       await refreshCore()
       setSelectedRunId(created.run_id)
+      const s = created.summary
+      setRunPipelinePanel({
+        phase: 'complete',
+        runId: created.run_id,
+        durationSeconds: created.duration_seconds,
+        matched: s.matched,
+        totalTrades: s.total_trades,
+        matchRatePct: s.match_rate_pct,
+        totalBreaks: s.total_breaks,
+        quarantineRows: created.quarantine_rows,
+      })
     } catch (e) {
+      setRunPipelinePanel({ phase: 'idle' })
       setLoadErr(e instanceof Error ? e.message : String(e))
-    } finally {
-      setRunBusy(false)
     }
   }
 
@@ -204,6 +270,84 @@ export default function App() {
           <code>reconbot-run generate-data</code> on the backend.
         </p>
       </div>
+
+      {runPipelinePanel.phase !== 'idle' && (
+        <section
+          className="run-progress panel"
+          role="status"
+          aria-live="polite"
+          aria-busy={runBusy}
+        >
+          <h2 className="run-progress-title">
+            {runPipelinePanel.phase === 'running'
+              ? 'Running reconciliation…'
+              : 'Reconciliation finished'}
+          </h2>
+          <p className="run-progress-lead">
+            {runPipelinePanel.phase === 'running'
+              ? 'The server runs these steps in order (one request end-to-end). Highlight moves while we wait; checks appear when the run is saved.'
+              : 'All pipeline steps completed for this run. Summary below stays until you run again.'}
+          </p>
+          <ul className="run-step-list">
+            {RECON_PIPELINE_STEPS.map((step, i) => {
+              let stepState: 'pending' | 'active' | 'done'
+              if (runPipelinePanel.phase === 'complete') {
+                stepState = 'done'
+              } else if (runPipelinePanel.phase === 'running') {
+                if (i < runPipelinePanel.activeStep) stepState = 'done'
+                else if (i === runPipelinePanel.activeStep) stepState = 'active'
+                else stepState = 'pending'
+              } else {
+                stepState = 'pending'
+              }
+              return (
+                <li
+                  key={step.title}
+                  className={`run-step run-step--${stepState}`}
+                  aria-label={`${step.title}: ${stepState}`}
+                >
+                  <span
+                    className={
+                      stepState === 'active'
+                        ? 'run-step-glyph run-step-glyph--working'
+                        : 'run-step-glyph'
+                    }
+                    aria-hidden="true"
+                  >
+                    {stepState === 'done' ? '✓' : null}
+                  </span>
+                  <div className="run-step-body">
+                    <strong>{step.title}</strong>
+                    <span className="run-progress-detail">{step.detail}</span>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+          {runPipelinePanel.phase === 'running' && (
+            <div
+              className="run-progress-bar-track"
+              aria-hidden="true"
+              title="Waiting on server"
+            >
+              <div className="run-progress-bar-fill" />
+            </div>
+          )}
+          {runPipelinePanel.phase === 'complete' && (
+            <div className="run-progress-result" role="status">
+              <strong>Run #{runPipelinePanel.runId}</strong>
+              <span>
+                {runPipelinePanel.durationSeconds.toFixed(2)}s ·{' '}
+                {runPipelinePanel.matched.toLocaleString()} matched of{' '}
+                {runPipelinePanel.totalTrades.toLocaleString()} trades (
+                {formatPct(runPipelinePanel.matchRatePct)}) ·{' '}
+                {runPipelinePanel.totalBreaks.toLocaleString()} breaks ·{' '}
+                {runPipelinePanel.quarantineRows.toLocaleString()} quarantine rows
+              </span>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="panel trend-panel">
         <div className="panel-head">

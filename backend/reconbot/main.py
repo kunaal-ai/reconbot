@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -15,21 +13,7 @@ from reconbot.config import Settings, get_settings
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
 
-    @asynccontextmanager
-    async def lifespan(_app: FastAPI):
-        sched = None
-        if settings.schedule_enabled:
-            from reconbot.scheduler import create_background_scheduler
-
-            sched = create_background_scheduler(settings)
-            sched.start()
-        try:
-            yield
-        finally:
-            if sched is not None:
-                sched.shutdown(wait=False)
-
-    app = FastAPI(title="ReconBot API", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="ReconBot API", version="0.4.0")
 
     def bound_settings() -> Settings:
         return settings

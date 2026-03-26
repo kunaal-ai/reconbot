@@ -71,6 +71,156 @@
   font-size: 0.95rem;
 }
 
+.run-progress {
+  margin-bottom: 1.25rem;
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.run-progress-lead {
+  margin: 0 0 0.85rem;
+  font-size: 0.9rem;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.run-step-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.run-step {
+  display: grid;
+  grid-template-columns: 1.4rem minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.run-step-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.35rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #16a34e;
+}
+
+.run-step--pending .run-step-glyph:empty::after {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--border);
+  border-radius: 50%;
+  box-sizing: content-box;
+}
+
+.run-step--active .run-step-glyph {
+  color: transparent;
+}
+
+.run-step-glyph--working {
+  width: 14px;
+  height: 14px;
+  margin: 1px auto 0;
+  border: 2px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: run-step-spin 0.65s linear infinite;
+}
+
+.run-step-body {
+  color: var(--text-h);
+}
+
+.run-step--pending .run-step-body {
+  opacity: 0.72;
+}
+
+.run-step--active .run-step-body strong {
+  color: var(--accent);
+}
+
+.run-progress-detail {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--text);
+  font-weight: 400;
+  opacity: 0.95;
+}
+
+.run-progress-result {
+  margin-top: 0.5rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.run-progress-result strong {
+  color: var(--text-h);
+  font-size: 0.95rem;
+}
+
+.run-progress-bar-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+  margin-bottom: 0;
+}
+
+.run-progress-bar-fill {
+  height: 100%;
+  width: 40%;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 50%, transparent),
+    var(--accent),
+    color-mix(in srgb, var(--accent) 50%, transparent)
+  );
+  animation: run-progress-slide 1.25s ease-in-out infinite;
+}
+
+@keyframes run-step-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes run-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-progress-bar-fill {
+    animation: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+
+  .run-step-glyph--working {
+    animation: none;
+    border-top-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+  }
+}
+
 .dash-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -151,6 +301,12 @@
 .panel h2 {
   font-size: 1.1rem;
   margin: 0 0 0.85rem;
+}
+
+.panel.run-progress h2.run-progress-title {
+  font-size: 1.05rem;
+  margin: 0 0 0.5rem;
+  color: var(--text-h);
 }
 
 .panel-head {

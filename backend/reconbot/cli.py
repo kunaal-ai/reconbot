@@ -1,5 +1,6 @@
 """CLI entry — data generation and one-shot pipeline (M5)."""
 
+import sqlite3
 from datetime import date
 from pathlib import Path
 
@@ -7,8 +8,8 @@ import typer
 
 from reconbot.config import get_settings
 from reconbot.datagen import format_generation_stdout, generate_trade_files
-from reconbot.scheduler import run_blocking_scheduler
 from reconbot.services.pipeline import run_pipeline
+from reconbot.services.tableau_export import export_tableau_csvs
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -71,7 +72,6 @@ def run_once(
 
     settings = get_settings()
     as_of_d = date.fromisoformat(as_of) if as_of else None
-    exports_dir = settings.exports_dir if settings.export_handoff_enabled else None
     try:
         result = run_pipeline(
             internal_path=settings.internal_trades_path,
@@ -79,39 +79,47 @@ def run_once(
             quarantine_dir=settings.quarantine_dir,
             database_path=settings.database_path,
             as_of=as_of_d,
-            exports_dir=exports_dir,
         )
     except FileNotFoundError as exc:
         typer.echo(f"Input error: {exc}", err=True)
         typer.echo("Hint: run `reconbot-run generate-data` first.", err=True)
         raise typer.Exit(code=1) from exc
 
-    extra = ""
-    if result.handoff_summary_csv and result.handoff_breaks_csv:
-        extra = f" export={result.handoff_summary_csv.name}+{result.handoff_breaks_csv.name}"
     typer.echo(
         f"run_id={result.run_id} duration={result.duration_seconds:.3f}s "
         f"trades={result.summary['total_trades']} matched={result.summary['matched']} "
         f"breaks={result.summary['total_breaks']} quarantine={result.quarantine_rows} "
-        f"db={settings.database_path}{extra}"
+        f"db={settings.database_path}"
     )
 
 
-@app.command("scheduler")
-def scheduler() -> None:
-    """Run a blocking daily scheduler (same cron as SCHEDULE_* env). Ctrl+C to stop."""
+@app.command("export-tableau")
+def export_tableau(
+    out_dir: Path | None = typer.Option(
+        None,
+        "--out-dir",
+        "-o",
+        help="CSV output directory (default: tableau_export next to recon_history.db)",
+    ),
+) -> None:
+    """Write run_log.csv and breaks.csv for Tableau Text file connector (see docs/TABLEAU.md)."""
 
     settings = get_settings()
-    typer.echo(
-        f"Scheduler: daily at {settings.schedule_hour:02d}:{settings.schedule_minute:02d} "
-        f"{settings.schedule_timezone} — inputs {settings.internal_trades_path.name} / "
-        f"{settings.external_trades_path.name}"
-    )
+    dest = out_dir or (settings.database_path.parent / "tableau_export")
     try:
-        run_blocking_scheduler(settings)
-    except ValueError as exc:
-        typer.echo(str(exc), err=True)
+        run_log, breaks = export_tableau_csvs(settings.database_path, dest)
+    except FileNotFoundError as exc:
+        typer.echo(f"Export failed: {exc}", err=True)
+        typer.echo("Hint: run `reconbot-run run-once` (or POST /runs/) first.", err=True)
         raise typer.Exit(code=1) from exc
+    except sqlite3.Error as exc:
+        typer.echo(f"Export failed (SQLite): {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    except OSError as exc:
+        typer.echo(f"Export failed: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"wrote {run_log}\n{breaks}")
 
 
 def cli_entry() -> None:
